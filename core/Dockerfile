@@ -20,4 +20,4 @@ RUN sed -i 's/\r//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
 
 CMD ["./docker-entrypoint.sh"]
 
-LABEL org.opencontainers.image.source https://github.com/Fluxcord-Bot/core
+LABEL org.opencontainers.image.source https://github.com/BlackHelio/fluxcord

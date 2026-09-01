@@ -53,7 +53,7 @@ Fluxcord is a simple, set-and-forget Discord <-> Fluxer bridge.${ForkDetails.isF
             .setURL(
               ForkDetails.isFork
                 ? ForkDetails.forkRepo
-                : "https://git.gay/Fluxcord/core",
+                : "https://github.com/BlackHelio/fluxcord",
             ),
           new ButtonBuilder()
             .setStyle(ButtonStyle.Link)
@@ -61,7 +61,7 @@ Fluxcord is a simple, set-and-forget Discord <-> Fluxer bridge.${ForkDetails.isF
             .setURL(
               ForkDetails.isFork && ForkDetails.forkVoiceRepo
                 ? ForkDetails.forkVoiceRepo
-                : "https://git.gay/Fluxcord/voice",
+                : "https://github.com/BlackHelio/fluxcord",
             ),
         ),
         ...(!ForkDetails.isFork || ForkDetails.forkEnableSupport
@@ -119,11 +119,11 @@ Fluxcord is a simple, set-and-forget Discord <-> Fluxer bridge.${ForkDetails.isF
                       ? `\n\n[Source code](${
                           ForkDetails.isFork
                             ? ForkDetails.forkRepo
-                            : "https://git.gay/Fluxcord/core"
+                            : "https://github.com/BlackHelio/fluxcord"
                         }) - [Voice bridge source code](${
                           ForkDetails.isFork && ForkDetails.forkVoiceRepo
                             ? ForkDetails.forkVoiceRepo
-                            : "https://git.gay/Fluxcord/voice"
+                            : "https://github.com/BlackHelio/fluxcord"
                         })\n` +
                         (!ForkDetails.isFork || ForkDetails.forkEnableSupport
                           ? "[Support Fluxer community](https://fluxer.gg/jbcrn) - [Support Discord server](https://discord.gg/NXA2Ffc3Am)\n"

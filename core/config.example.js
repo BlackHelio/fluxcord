@@ -26,6 +26,10 @@ const Config = {
   // The Fluxer temporary emoji store community ID
   FluxerTempEmojiGuildId: "0000000000000000000",
 
+  // The voice runner WebSocket secret. Must match RUNNER_SECRET in .env.
+  // Only relevant if using voice bridging (VoiceBridgingEnabled: true).
+  RunnerSecret: "",
+
   // The admin account IDs. Allows accessing admin commands, and
   // also allows verifying bridging without having Manage Channel perms.
   AdminAccountIds: ["0000000000000000000"],
