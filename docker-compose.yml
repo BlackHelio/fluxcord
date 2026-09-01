@@ -1,42 +1,34 @@
-# Fluxcord monorepo — orchestrates the core bot and (optional) voice runner.
+# Fluxcord — single container, secrets all live in core/config.js.
 #
-# Run just the core bot:               docker compose up --build
-# Run core + voice bridge runner:       docker compose up --build  (both)
+#   1. cp core/config.example.js core/config.js   and fill in your tokens
+#   2. docker compose up --build
 #
-# Copy core/config.example.js -> core/config.js and fill in your tokens.
-# Generate a RUNNER_SECRET for voice auth and put it in this .env (see .env.example).
+# Voice bridging: set "VoiceBridgingEnabled": true in core/config.js.
+# The core bot starts its WS runner (:8765) and spawns per-channel
+# voice bridges in-process — no separate voice service needed.
+#
+# (The repo also ships an optional external-runner at ./voice/runner.js
+#  that connects to core over WS; ignore it unless you need a distributed setup.)
 
 services:
-  core:
+  fluxcord:
     build:
       context: ./core
       dockerfile: Dockerfile
-    image: fluxcord-core:latest
+    image: fluxcord:latest
+    container_name: fluxcord
+    restart: unless-stopped
+    networks:
+      - fluxer
+    dns:
+      - 127.0.0.11
+      - 1.1.1.1
+      - 9.9.9.9
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data
-      - ./core/config.js:/app/config.js
-    environment:
-      # Must match RUNNER_SECRET in .env (used to auth voice runners).
-      - RUNNER_SECRET=${RUNNER_SECRET:-}
-    restart: unless-stopped
-    networks:
-      - fluxcord-net
-
-  voice:
-    build:
-      context: ./voice
-      dockerfile: Dockerfile
-    image: fluxcord-voice:latest
-    restart: unless-stopped
-    environment:
-      - CORE_WS_URL=${CORE_WS_URL:-ws://core:8765}
-      - RUNNER_SECRET=${RUNNER_SECRET:-}
-      - RUNNER_REGION=${RUNNER_REGION:-}
-    networks:
-      - fluxcord-net
+      - ./core/config.js:/app/config.js:ro
 
 networks:
-  fluxcord-net:
-    driver: bridge
-    name: fluxcord-net
+  fluxer:
+    external: true
