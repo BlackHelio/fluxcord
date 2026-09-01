@@ -1,7 +1,7 @@
 # Fluxcord monorepo — orchestrates the core bot and (optional) voice runner.
 #
-# Run the core bot only:            docker compose up --build
-# Run core + voice bridge runner:  docker compose --profile voice up --build
+# Run just the core bot:               docker compose up --build
+# Run core + voice bridge runner:       docker compose up --build  (both)
 #
 # Copy core/config.example.js -> core/config.js and fill in your tokens.
 # Generate a RUNNER_SECRET for voice auth and put it in this .env (see .env.example).
@@ -33,8 +33,6 @@ services:
       - CORE_WS_URL=${CORE_WS_URL:-ws://core:8765}
       - RUNNER_SECRET=${RUNNER_SECRET:-}
       - RUNNER_REGION=${RUNNER_REGION:-}
-    profiles:
-      - voice   # opt-in; voice bridging is alpha and off by default
     networks:
       - fluxcord-net
 

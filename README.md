@@ -30,8 +30,9 @@ cp .env.example .env
 # 4a. Core only
 docker compose up --build
 
-# 4b. Core + voice bridge runner
-docker compose --profile voice up --build
+# 4b. Core + voice bridge runner (voice connects to core:8765;
+#     requires VoiceBridgingEnabled: true in core/config.js)
+docker compose up --build
 ```
 
 Voice bridging is alpha and disabled by default — set `VoiceBridgingEnabled: true` in
