@@ -6,6 +6,10 @@ ENV PATH="$PNPM_HOME:$PATH"
 
 RUN npm install -g pnpm
 
+# Native build tools required by @journeyapps/sqlcipher (SQLCipher C++ module)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates python3 make g++ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY package*.json ./
