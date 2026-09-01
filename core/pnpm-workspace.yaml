@@ -1,0 +1,12 @@
+allowBuilds:
+  "@journeyapps/sqlcipher": true
+  cpu-features: true
+  esbuild: true
+  protobufjs: true
+  sqlite3: true
+  ssh2: true
+onlyBuiltDependencies:
+  - node-webcodecs
+  - esbuild
+  - sqlite3
+  # - "@discordjs/opus"
