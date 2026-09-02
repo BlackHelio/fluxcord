@@ -1,14 +1,13 @@
-# Fluxcord — single container, secrets all live in core/config.js.
+# Fluxcord — single stack, secrets all live in core/config.js.
 #
 #   1. cp core/config.example.js core/config.js   and fill in your tokens
 #   2. docker compose up --build
 #
 # Voice bridging: set "VoiceBridgingEnabled": true in core/config.js.
-# The core bot starts its WS runner (:8765) and spawns per-channel
-# voice bridges in-process — no separate voice service needed.
+# The core bot runs a WS runner on :8765; the voice service connects to it,
+# spawns per-channel voice bridges, and joins Discord voice + LiveKit.
 #
-# (The repo also ships an optional external-runner at ./voice/runner.js
-#  that connects to core over WS; ignore it unless you need a distributed setup.)
+# Both services run together from ONE compose file.
 
 services:
   fluxcord:
@@ -27,6 +26,33 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data
+      - ./core/config.js:/app/config.js:ro
+
+  voice:
+    build:
+      context: ./voice
+      dockerfile: Dockerfile
+    image: fluxcord-voice:latest
+    container_name: fluxcord-voice
+    restart: unless-stopped
+    depends_on:
+      - fluxcord
+    networks:
+      - fluxer
+    dns:
+      - 127.0.0.11
+      - 1.1.1.1
+      - 9.9.9.9
+    environment:
+      # Core WS runner address (in-container network)
+      CORE_WS_URL: ws://fluxcord:8765
+      # Optional region routing for multi-runner setups
+      RUNNER_REGION: ""
+      # RunnerSecret is NOT passed here — it is read from the mounted
+      # config.js by voice/runner.js, so the secret never appears in
+      # environment variables, logs, or Portainer UI.
+    volumes:
+      # Mount config.js read-only; runner.js reads RunnerSecret from it.
       - ./core/config.js:/app/config.js:ro
 
 networks:

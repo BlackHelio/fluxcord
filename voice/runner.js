@@ -3,9 +3,11 @@ import { WebSocket } from "ws";
 import { spawn } from "child_process";
 import { fileURLToPath } from "url";
 import path from "path";
+import Config from "./config.js";
 
 const CORE_WS_URL = process.env.CORE_WS_URL ?? "ws://localhost:8765";
-const SECRET = process.env.RUNNER_SECRET ?? "";
+const REGION = process.env.RUNNER_REGION ?? "";
+const SECRET = Config.RunnerSecret ?? "";
 const VOICE_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
 
 /** @param {string} msg */
@@ -42,7 +44,7 @@ function connect() {
 
   ws.on("open", () => {
     log("Connected to core");
-    ws.send(JSON.stringify({ type: "hello", region: process.env.RUNNER_REGION ?? "" }));
+    ws.send(JSON.stringify({ type: "hello", region: REGION }));
   });
 
   ws.on("message", (data) => {
