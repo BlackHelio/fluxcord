@@ -396,10 +396,50 @@ process.on("uncaughtException", (error) => {
 });
 
 // @ts-ignore
+/**
+ * Discord only allows a limited number of shard identifies per day. When the
+ * quota is exhausted, login fails with "Not enough sessions remaining ...
+ * resets at <iso>". Crashing on it burns the container's restart loop into the
+ * same quota (every boot retries login) and turns a waiting problem into a
+ * crash-loop. Instead: park and retry after the reset window.
+ */
+function isShardQuotaError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Not enough sessions remaining");
+}
+
+function scheduleDiscordLoginRetry(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  let delayMs = 10 * 60 * 1000; // fallback if the reset timestamp is unparseable
+  const match = message.match(/resets at (\S+)/);
+  if (match) {
+    const resetAt = Date.parse(match[1]);
+    if (!Number.isNaN(resetAt)) {
+      delayMs = Math.max(resetAt - Date.now() + 2 * 60 * 1000, 60 * 1000);
+    }
+  }
+  log(
+    "META",
+    `Discord shard-session quota exhausted — retrying login in ${Math.round(
+      delayMs / 60000,
+    )} min instead of crashing.`,
+  );
+  setTimeout(() => {
+    log("META", "Retrying Discord login after quota reset...");
+    discordClient.login(Config.DiscordBotToken).catch(scheduleDiscordLoginRetry);
+  }, delayMs);
+}
+
 process.on(
   "unhandledRejection",
   /** @param {unknown} reason */ (reason, promise) => {
     log("META", "A unhandled rejection occurred.", reason);
+
+    const rejectionMessage = reason instanceof Error ? reason.message : String(reason || "");
+    if (rejectionMessage.includes("Not enough sessions remaining")) {
+      scheduleDiscordLoginRetry(new Error(rejectionMessage));
+      return;
+    }
 
     if (isRecoverableRuntimeError(reason)) {
       log(
