@@ -473,11 +473,26 @@ setupReactionHandling(discordClient, fluxerClient);
 discordClient.login(Config.DiscordBotToken);
 fluxerClient.login(Config.FluxerBotToken);
 
+const PROCESS_STARTED_AT = Date.now();
+let fluxerCheckFailures = 0;
+
 function checkIfFluxerConnected() {
+  // Grace period right after boot — a fresh Fluxer login can take a while, and
+  // an exit here starts the container restart loop that burns Discord identify
+  // quota (see isShardQuotaError).
+  if (Date.now() - PROCESS_STARTED_AT < 60 * 1000) return;
   if (!fluxerClient.isReady()) {
-    log("DEBUG", "Fluxer didn't connect after 10 seconds, restarting...");
-    process.exit(1);
+    // Require sustained disconnection (6 checks = ~60s) before restarting.
+    // The Fluxer gateway client reconnects on its own; a brief blip must not
+    // kill the process. Only a truly wedged client justifies an exit.
+    fluxerCheckFailures += 1;
+    if (fluxerCheckFailures >= 6) {
+      log("DEBUG", "Fluxer disconnected for ~60s — restarting process.");
+      process.exit(1);
+    }
+    return;
   }
+  fluxerCheckFailures = 0;
 }
 
 function motdLoop() {
