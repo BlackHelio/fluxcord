@@ -10,6 +10,6 @@
     "@livekit/rtc-node": "latest",
     "@snazzah/davey": "latest",
     "prism-media": "latest",
-    "ws": "^8.20.0"
+    "ws": "^8.22.0"
   }
 }

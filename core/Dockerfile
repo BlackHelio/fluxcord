@@ -4,6 +4,9 @@ ENV PNPM_HOME="/pnpm"
 
 ENV PATH="$PNPM_HOME:$PATH"
 
+# Patch OS-layer CVEs (imagemagick, glib, curl, libevent, ...) — 2026-10-12
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+
 RUN npm install -g pnpm
 
 # Native build tools required by @journeyapps/sqlcipher (SQLCipher C++ module)
