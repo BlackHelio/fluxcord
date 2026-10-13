@@ -5,25 +5,39 @@ import { DataTypes, Model } from "sequelize";
 import DefaultConfig from "../utils/ConfigHandler.js";
 import sqlite3 from "@journeyapps/sqlcipher";
 
-const sequelize = new Sequelize({
-  dialect: "sqlite",
-  dialectModule: sqlite3,
-  storage: Config.DataFolderPath + "/fluxcord.db",
-  logging: (msg) => log("DB", msg),
-  password: !!DefaultConfig.DatabaseEncryptionToken
-    ? DefaultConfig.DatabaseEncryptionToken
-    : undefined,
-});
+export const isPostgres = !!Config.PostgresConnectionString && Config.PostgresConnectionString.length > 0;
 
-if (DefaultConfig.DatabaseEncryptionToken) {
-  await sequelize.query("PRAGMA cipher_compatibility = 4;");
-  await sequelize.query(
-    `PRAGMA key = ${sequelize.escape(Config.DatabaseEncryptionToken)};`,
-  );
+/** @type {import("sequelize").Sequelize} */
+let sequelize;
+
+if (isPostgres) {
+  if (DefaultConfig.DatabaseEncryptionToken) {
+    console.warn(
+      "[DB] DatabaseEncryptionToken is set but PostgresConnectionString is also set. The encryption token is ignored in Postgres mode."
+    );
+  }
+  sequelize = new Sequelize(Config.PostgresConnectionString, {
+    dialect: "postgres",
+    logging: msg => log("DB", msg),
+  });
+  await sequelize.query("SELECT 1;");
+} else {
+  sequelize = new Sequelize({
+    dialect: "sqlite",
+    dialectModule: sqlite3,
+    storage: Config.DataFolderPath + "/fluxcord.db",
+    logging: msg => log("DB", msg),
+    password: !!DefaultConfig.DatabaseEncryptionToken ? DefaultConfig.DatabaseEncryptionToken : undefined,
+  });
+
+  if (DefaultConfig.DatabaseEncryptionToken) {
+    await sequelize.query("PRAGMA cipher_compatibility = 4;");
+    await sequelize.query(`PRAGMA key = ${sequelize.escape(Config.DatabaseEncryptionToken)};`);
+  }
+
+  await sequelize.query("PRAGMA wal_checkpoint(TRUNCATE);");
+  await sequelize.query("VACUUM;");
 }
-
-await sequelize.query("PRAGMA wal_checkpoint(TRUNCATE);");
-await sequelize.query("VACUUM;");
 
 class ChannelMap extends Model {}
 class MessageMap extends Model {}
@@ -49,8 +63,34 @@ GuildMap.init(
       type: DataTypes.STRING,
       defaultValue: DefaultConfig.BotPrefix,
     },
+    typingEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    inviteEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    everyonePingEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    autoPublishEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    nameIndicator: {
+      type: DataTypes.ENUM("off", "full", "short"),
+      allowNull: false,
+      defaultValue: "off",
+    },
+    customBio: { type: DataTypes.STRING, allowNull: true },
   },
-  { sequelize, modelName: "GuildMap" },
+  { sequelize, modelName: "GuildMap" }
 );
 
 ChannelMap.init(
@@ -78,8 +118,15 @@ ChannelMap.init(
       field: "DiscordGuildMapId",
       references: { model: GuildMap, key: "id" },
     },
+    autoMirrored: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    parentChannelMapId: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
+    tagMap: { type: DataTypes.JSON, allowNull: true },
   },
-  { sequelize, modelName: "ChannelMap" },
+  { sequelize, modelName: "ChannelMap" }
 );
 
 MessageMap.init(
@@ -99,7 +146,7 @@ MessageMap.init(
       references: { model: ChannelMap, key: "id" },
     },
   },
-  { sequelize, modelName: "MessageMap" },
+  { sequelize, modelName: "MessageMap" }
 );
 
 UserConfig.init(
@@ -112,7 +159,7 @@ UserConfig.init(
       defaultValue: null,
     },
   },
-  { sequelize, modelName: "UserConfig" },
+  { sequelize, modelName: "UserConfig" }
 );
 
 MessageMap.belongsTo(ChannelMap, {
@@ -147,14 +194,7 @@ VoiceChannelMap.init(
     fluxerGuildId: { type: DataTypes.STRING, allowNull: false },
     fluxerChannelId: { type: DataTypes.STRING, allowNull: false },
   },
-  { sequelize, modelName: "VoiceChannelMap" },
+  { sequelize, modelName: "VoiceChannelMap" }
 );
 
-export {
-  sequelize,
-  ChannelMap,
-  MessageMap,
-  UserConfig,
-  GuildMap,
-  VoiceChannelMap,
-};
+export { sequelize, ChannelMap, MessageMap, UserConfig, GuildMap, VoiceChannelMap };

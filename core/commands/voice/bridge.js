@@ -1,16 +1,27 @@
 //@ts-check
-import Config from "../utils/ConfigHandler.js";
-import { VoiceChannelMap, ChannelMap } from "../db/index.js";
+import Config from "../../utils/ConfigHandler.js";
+import { VoiceChannelMap, ChannelMap } from "../../db/index.js";
 import { ChannelType } from "discord.js";
 
 /**
- * @type {import('../utils/CommandSchema.d.ts').CommandSchema}
+ * @type {import('../../utils/CommandSchema.d.ts').CommandSchema}
  */
 const command = {
-  name: "voicebridge",
+  groupNames: ["voice", "v"],
+  name: "bridge",
+  aliases: ["voicebridge"],
   description: "Bridge a Discord voice channel to a Fluxer voice channel",
   requireElevated: true,
   params: "<discordVoiceChannelId> <fluxerVoiceChannelId>",
+  slashOptions: [
+    {
+      name: "discord_channel",
+      type: "channel",
+      required: true,
+      channelTypes: [ChannelType.GuildVoice],
+    },
+    { name: "fluxer_channel_id", type: "string", required: true },
+  ],
   async run(params, message, discordClient, fluxerClient) {
     const discordChannelId = params[0];
     const fluxerChannelId = params[1];
@@ -18,7 +29,7 @@ const command = {
     if (!discordChannelId || !fluxerChannelId) {
       await message.reply(`Missing parameters. Usage:
 \`\`\`
-${Config.BotPrefix}voicebridge <discordVoiceChannelId> <fluxerVoiceChannelId>
+${Config.BotPrefix}voice bridge <discordVoiceChannelId> <fluxerVoiceChannelId>
 \`\`\``);
       return;
     }
@@ -51,9 +62,7 @@ ${Config.BotPrefix}voicebridge <discordVoiceChannelId> <fluxerVoiceChannelId>
       where: { discordGuildId: discordChannel.guildId, fluxerGuildId: fluxerChannel.guildId },
     });
     if (!guildBridge) {
-      await message.reply(
-        "These guilds are not bridged. Set up a text channel bridge between them first.",
-      );
+      await message.reply("These guilds are not bridged. Set up a text channel bridge between them first.");
       return;
     }
 
@@ -70,9 +79,7 @@ ${Config.BotPrefix}voicebridge <discordVoiceChannelId> <fluxerVoiceChannelId>
       fluxerChannelId,
     });
 
-    await message.reply(
-      `Voice bridge created: Discord \`${discordChannelId}\` ↔ Fluxer \`${fluxerChannelId}\``,
-    );
+    await message.reply(`Voice bridge created: Discord \`${discordChannelId}\` ↔ Fluxer \`${fluxerChannelId}\``);
   },
 };
 

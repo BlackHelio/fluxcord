@@ -3,19 +3,30 @@ const Config = {
   // FluxerAPIBaseURL: "https://example.com/api",
   FluxerAPIBaseURL: "https://api.fluxer.app",
 
-  // Optional. Self-hosted instances serve avatars/media from `/media`.
-  // FluxerCDNBaseURL: "https://example.com/media",
-  FluxerCDNBaseURL: "https://fluxerusercontent.com",
-
   // The path for the bot's data directory. Probably do not touch if you're using Docker.
   DataFolderPath: "/data",
 
   // The database encryption token. If you're just running a instance for yourself
   // you don't really need to set this.
+  // NOTE: Only applies to SQLite. Ignored when PostgresConnectionString is set.
   DatabaseEncryptionToken: "",
+
+  // Optional. When set, PostgreSQL is used instead of SQLite.
+  // When empty/unset, SQLite (DataFolderPath + "/fluxcord.db") is used.
+  // The DatabaseEncryptionToken is ignored in Postgres mode, and
+  // `pnpm run migrate:to-postgres` can copy your existing SQLite data
+  // (decrypting it first if needed) into Postgres.
+  // Example: "postgres://user:password@localhost:5432/fluxcord"
+  // PostgresConnectionString: "",
 
   // The Discord bot token
   DiscordBotToken: "DISCORD_BOT_TOKEN",
+
+  // Additional bot tokens for voice bridging multiple voice channels at the same time. Optional.
+  DiscordVoiceTokens: [
+    // "VOICE_TOKEN_1",
+    // "VOICE_TOKEN_2",
+  ],
 
   // The Discord client ID
   DiscordClientId: "0000000000000000000",
@@ -25,10 +36,6 @@ const Config = {
 
   // The Fluxer temporary emoji store community ID
   FluxerTempEmojiGuildId: "0000000000000000000",
-
-  // The voice runner WebSocket secret. Must match RUNNER_SECRET in .env.
-  // Only relevant if using voice bridging (VoiceBridgingEnabled: true).
-  RunnerSecret: "",
 
   // The admin account IDs. Allows accessing admin commands, and
   // also allows verifying bridging without having Manage Channel perms.
@@ -51,6 +58,7 @@ const Config = {
   //  { name: "MOTD 1!" }
   //  { name: "MOTD 2!", emoji: "✉️" },
   //  { name: "MOTD 3!", emoji: { discord: "✉️", fluxer: { name: "customEmoji", id: "123456789000000" } } }
+  // or use { nontrinsic: true } and it will use https://nontrinsic.linerly.xyz
   Motds: [],
 
   // The prefix of the bot
@@ -61,6 +69,13 @@ const Config = {
 
   // Secret shared between the core bot and voice runners. Set to a long random string.
   RunnerSecret: "",
+
+  // Healthcheck. Returns 200 when both bots are online.
+  // otherwise 503. Used by Docker HEALTHCHECK / compose healthcheck.
+  // Set HealthcheckEnabled to false to disable.
+  // HealthcheckEnabled: true,
+  // HealthcheckPort: 8080,
+  // HealthcheckHost: "0.0.0.0",
 
   // Enable voice channel bridging. Manage mappings with setup and unbridge commands.
   // Requires the voice repository.

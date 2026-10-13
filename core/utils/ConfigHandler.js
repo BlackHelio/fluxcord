@@ -4,6 +4,8 @@ const DefaultConfig = {
   FluxerAPIBaseURL: "https://api.fluxer.app",
   DataFolderPath: "/data",
   DiscordBotToken: "DISCORD_BOT_TOKEN",
+  /** @type {string[]} */
+  DiscordVoiceTokens: [],
   DiscordClientId: "0000000000000000000",
   FluxerBotToken: "FLUXER_BOT_TOKEN",
   FluxerTempEmojiGuildId: "0000000000000000000",
@@ -14,13 +16,20 @@ const DefaultConfig = {
   FluxerBioStart: "",
   DiscordBioStart: "",
   DatabaseEncryptionToken: "",
-  /** @type {{ text: string, emoji: string | { fluxer: { name: string, id: string }, discord: string } | undefined }[]} */
+  PostgresConnectionString: "",
+  /** @type {({ text: string, emoji: string | { fluxer: { name: string, id: string }, discord: string }| undefined } | { nontrinsic: true })[]} */
   Motds: [],
 
   VoiceBridgingEnabled: false,
 
   RunnerWsPort: 8765,
   RunnerSecret: "",
+
+  HealthcheckEnabled: true,
+  HealthcheckPort: 8080,
+  HealthcheckHost: "0.0.0.0",
+
+  InternalAssetsPrefixUrl: "https://fluxcord.jbcrn.dev/fluxcordInternalAssets",
 
   ...Config,
 };

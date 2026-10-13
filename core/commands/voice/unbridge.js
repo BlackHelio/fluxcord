@@ -1,33 +1,33 @@
 //@ts-check
-import Config from "../utils/ConfigHandler.js";
-import { VoiceChannelMap } from "../db/index.js";
+import Config from "../../utils/ConfigHandler.js";
+import { VoiceChannelMap } from "../../db/index.js";
 import { Op } from "sequelize";
 
 /**
- * @type {import('../utils/CommandSchema.d.ts').CommandSchema}
+ * @type {import('../../utils/CommandSchema.d.ts').CommandSchema}
  */
 const command = {
-  name: "voiceunbridge",
+  groupNames: ["voice", "v"],
+  name: "unbridge",
+  aliases: ["voiceunbridge"],
   description: "Remove a voice bridge by Discord or Fluxer channel ID",
   requireElevated: true,
   params: "<channelId>",
+  slashOptions: [{ name: "channel_id", type: "string", required: true }],
   async run(params, message, discordClient, fluxerClient) {
     const channelId = params[0];
 
     if (!channelId) {
       await message.reply(`Missing parameters. Usage:
 \`\`\`
-${Config.BotPrefix}voiceunbridge <channelId>
+${Config.BotPrefix}voice unbridge <channelId>
 \`\`\``);
       return;
     }
 
     const voiceMap = await VoiceChannelMap.findOne({
       where: {
-        [Op.or]: [
-          { discordChannelId: channelId },
-          { fluxerChannelId: channelId },
-        ],
+        [Op.or]: [{ discordChannelId: channelId }, { fluxerChannelId: channelId }],
       },
     });
     if (!voiceMap) {
@@ -38,9 +38,7 @@ ${Config.BotPrefix}voiceunbridge <channelId>
     // @ts-expect-error
     const { discordChannelId, fluxerChannelId } = voiceMap;
     await voiceMap.destroy();
-    await message.reply(
-      `Voice bridge removed: Discord \`${discordChannelId}\` ↔ Fluxer \`${fluxerChannelId}\``,
-    );
+    await message.reply(`Voice bridge removed: Discord \`${discordChannelId}\` ↔ Fluxer \`${fluxerChannelId}\``);
   },
 };
 

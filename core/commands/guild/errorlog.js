@@ -1,24 +1,31 @@
 import { Channel as FluxerChannel } from "@fluxerjs/core";
-import Config from "../utils/ConfigHandler.js";
-import { GuildMap } from "../db/index.js";
+import { ChannelType } from "discord.js";
+import Config from "../../utils/ConfigHandler.js";
+import { GuildMap } from "../../db/index.js";
 
 /**
- * @type {import('../utils/CommandSchema.d.ts').CommandSchema}
+ * @type {import('../../utils/CommandSchema.d.ts').CommandSchema}
  */
 const command = {
   groupNames: ["guild", "g", "server", "s", "community", "c"],
-  name: "seterrorlogging",
-  aliases: ["errlog", "err"],
+  name: "errorlog",
+  aliases: ["seterrorlogging", "errlog", "err"],
   description: "Set error logging channel",
   requireElevated: true,
   params: "<channelId>",
+  slashOptions: [
+    {
+      name: "channel",
+      type: "channel",
+      required: true,
+      channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
+    },
+  ],
   additionalInfo:
     "Can take either a Discord channel or a Fluxer channel depends on where you ran it (if you run it on Discord, it needs a Discord channel ID)",
   async run(params, message, _, _2) {
     if (!params[0]) {
-      await message.reply(
-        `Missing parameters. Usage: \`${Config.BotPrefix}guild seterrorlogging <channelId>\``,
-      );
+      await message.reply(`Missing parameters. Usage: \`${Config.BotPrefix}guild errorlog <channelId>\``);
       return;
     }
 
@@ -35,7 +42,12 @@ const command = {
 
     const channelId = params[0];
 
-    const channel = await message.client.channels.fetch(channelId);
+    let channel;
+    try {
+      channel = await message.client.channels.fetch(channelId);
+    } catch {
+      channel = null;
+    }
     if (channel instanceof FluxerChannel) {
       if (!channel.canSendMessage()) {
         await message.reply("The bot cannot send messages on this channel.");

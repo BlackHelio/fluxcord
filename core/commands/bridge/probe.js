@@ -1,23 +1,23 @@
-import {
-  Message as FluxerMessage,
-  PermissionsBitField as FluxerPermissionsBitField,
-} from "@fluxerjs/core";
-import {
-  PermissionsBitField as DiscordPermissionsBitField,
-  AttachmentBuilder,
-  ChannelType,
-} from "discord.js";
+import { Message as FluxerMessage, PermissionsBitField as FluxerPermissionsBitField } from "@fluxerjs/core";
+import { PermissionsBitField as DiscordPermissionsBitField, AttachmentBuilder, ChannelType } from "discord.js";
+import { cloudUploadAttachments } from "../../utils/CloudUpload.js";
 
 /**
- * @type {import('../utils/CommandSchema.js').CommandSchema}
+ * @type {import('../../utils/CommandSchema.d.ts').CommandSchema}
  */
 const command = {
+  groupNames: ["bridge", "b"],
   name: "probe",
   description: "Probe all channels",
   requireElevated: true,
   requireOwner: false,
   async run(params, message, discordClient, fluxerClient) {
     let isFluxer = message instanceof FluxerMessage;
+
+    if (!message.guildId) {
+      await message.reply("This command can only be used in a server.");
+      return;
+    }
     /**
      * @type {import("discord.js").Collection<string, import("discord.js").GuildBasedChannel> | import("@fluxerjs/core").GuildChannel[]}
      */
@@ -31,11 +31,7 @@ const command = {
       channels = await fluxerGuild.fetchChannels();
 
       for (const channel of channels) {
-        if (
-          channel.type !== ChannelType.GuildText &&
-          channel.type !== ChannelType.GuildVoice
-        )
-          continue;
+        if (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildVoice) continue;
         const perms = fluxerUser.permissionsIn(channel);
 
         processedChannels.push({
@@ -45,16 +41,12 @@ const command = {
         });
       }
     } else {
-      const discordGuild = await discordClient.guilds.fetch(message.guild.id);
+      const discordGuild = await discordClient.guilds.fetch(message.guildId);
       const discordUser = await discordGuild.members.fetchMe();
       channels = discordGuild.channels.cache;
 
       for (const channel of channels) {
-        if (
-          channel[1].type !== ChannelType.GuildText &&
-          channel[1].type !== ChannelType.GuildVoice
-        )
-          continue;
+        if (channel[1].type !== ChannelType.GuildText && channel[1].type !== ChannelType.GuildVoice) continue;
         const perms = discordUser.permissionsIn(channel[1]);
         processedChannels.push({
           name: channel[1].name,
@@ -64,17 +56,21 @@ const command = {
       }
     }
 
-    const str = processedChannels
-      .map((x) => `#${x.name} (${x.id}): ${x.perms.join(", ")}`)
-      .join("\n");
+    const str = processedChannels.map(x => `#${x.name} (${x.id}): ${x.perms.join(", ")}`).join("\n");
 
     const strBuf = Buffer.from(str, "utf-8");
 
     if (message instanceof FluxerMessage) {
       await message.reply({ files: [{ name: "probed.txt", data: strBuf }] });
     } else {
+      const cloudUploaded = await cloudUploadAttachments(discordClient, message.channel.id, [
+        {
+          attachment: strBuf,
+          name: "probed.txt",
+        },
+      ]);
       await message.reply({
-        files: [new AttachmentBuilder(strBuf).setName("probed.txt")],
+        attachments: cloudUploaded,
       });
     }
   },
