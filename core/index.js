@@ -606,20 +606,16 @@ async function onBothReady() {
         !t.discordReplyEmoji.replyL ||
         !t.discordReplyEmoji.replyR
       ) {
-        throw new Error(`Corrupted field on fluxcord.json, full file: ${r}`);
+        // LOCAL-TOLERANT (fork): upstream hard-exits here when the reply-emoji
+        // fields are null (old-local-fork fallback file). We keep the bot up;
+        // reply emojis just stay degraded till first-time setup runs.
+        log(
+          "META",
+          "fluxcord.json reply-emoji fields are missing/empty — reply emojis degraded, continuing."
+        );
       }
     } catch (e) {
-      log("META", "For jb (or Fluxcord team), error is:", e);
-      renderBox([
-        "Corrupted fluxcord.json found!",
-        "",
-        "To avoid footguns because of this, Fluxcord will shut down itself.",
-        "You can start it later with `docker compose up -d`.",
-        "",
-        "Please join jb's unlabeled capacitor for support:",
-        "https://fluxer.gg/jbcrn",
-      ]);
-      process.exit(0);
+      log("META", "fluxcord.json unreadable/invalid — continuing with degraded reply emojis:", e);
     }
   }
 
