@@ -1,25 +1,27 @@
 export function normalizeFcJson(json) {
-  // LOCAL-TOLERANT (fork): upstream assumes fluxerReplyEmoji.replyL/replyR are
-  // always populated, but a legacy fallback fluxcord.json (or interrupted
-  // first-time setup) leaves them null — previously that crashed every mirrored
-  // message with `Cannot read properties of null (reading 'startsWith')`.
-  // Keep the message pipeline alive; reply emojis degrade instead. Mirrors must
-  // never block on cosmetic emoji fields.
-  if (!json || !json.fluxerReplyEmoji || !json.fluxerReplyEmoji.replyL || !json.fluxerReplyEmoji.replyR) {
-    return json;
+  const raw = json?.fluxerReplyEmoji;
+  let map = {};
+  if (raw && typeof raw === "object") {
+    if (raw.replyL || raw.replyR) {
+      map.default = normalizeReplyEntry(raw);
+    } else {
+      for (const [instanceId, entry] of Object.entries(raw)) {
+        map[instanceId] = normalizeReplyEntry(entry);
+      }
+    }
   }
-  let j = json;
-  /** @type {string} */
-  let l = j.fluxerReplyEmoji.replyL;
-  /** @type {string} */
-  let r = j.fluxerReplyEmoji.replyR;
-  if (!l.startsWith(":")) l = ":" + l;
-  if (!r.startsWith(":")) r = ":" + r;
   return {
-    ...j,
-    fluxerReplyEmoji: {
-      replyL: l,
-      replyR: r,
-    },
+    ...json,
+    fluxerReplyEmoji: map,
   };
+}
+
+function normalizeReplyEntry(entry) {
+  /** @type {string} */
+  let l = entry?.replyL ?? "";
+  /** @type {string} */
+  let r = entry?.replyR ?? "";
+  if (l && !l.startsWith(":")) l = ":" + l;
+  if (r && !r.startsWith(":")) r = ":" + r;
+  return { replyL: l, replyR: r };
 }

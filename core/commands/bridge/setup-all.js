@@ -3,7 +3,7 @@ import RandomString from "../../utils/RandomString.js";
 import { PendingSetup } from "../../utils/CommandHandler.js";
 import Config from "../../utils/ConfigHandler.js";
 import { genAuthLink } from "../../utils/GenAuthLink.js";
-import { ChannelMap, GuildMap, VoiceChannelMap } from "../../db/index.js";
+import { VoiceChannelMap } from "../../db/index.js";
 import { Op } from "sequelize";
 import { ChannelType, GuildChannel as DiscordGuildChannel } from "discord.js";
 import changeBotBio from "../../utils/ChangeBotBio.js";
@@ -15,6 +15,10 @@ import {
   resolveChannelVoiceText,
 } from "../../utils/AnnouncementPublish.js";
 import { hasSilentFlag, stripSilentFlag } from "../../utils/SilentFlag.js";
+import { createBridgeGroup } from "../../utils/SetupHelper.js";
+import { mirrorTopicFromEndpoint } from "../../utils/TopicMirror.js";
+import { instanceIdOfClient, resolveFluxerClient } from "../../utils/FluxerClients.js";
+import { embedFooterForMessage } from "../../utils/PerInstance.js";
 
 function normalizeChannelName(name) {
   return name
@@ -26,12 +30,38 @@ function normalizeChannelName(name) {
     .replace(/^-+|-+$/g, "");
 }
 
+function isBridgeableDiscordChannel(channel) {
+  if (!channel) return false;
+  if (typeof channel.isThread === "function" && channel.isThread()) return false;
+  if (
+    channel.type === ChannelType.GuildCategory ||
+    channel.type === ChannelType.GuildForum ||
+    channel.type === ChannelType.GuildMedia
+  ) {
+    return false;
+  }
+  if (typeof channel.send !== "function") return false;
+  return true;
+}
+
+function isBridgeableFluxerChannel(channel) {
+  if (!channel) return false;
+  if (typeof channel.isThread === "function" && channel.isThread()) return false;
+  if (typeof channel.isForum === "function" && channel.isForum()) return false;
+  if (typeof channel.isMedia === "function" && channel.isMedia()) return false;
+  if (channel.type === ChannelType.GuildCategory) return false;
+  if (typeof channel.send !== "function") return false;
+  return true;
+}
+
 function findMatchingChannel(fluxerChannels, discordChannel) {
   const channelName = normalizeChannelName(discordChannel.name);
   const isVoice = discordChannel.type === ChannelType.GuildVoice;
   const discordAnnouncement = isDiscordAnnouncementChannel(discordChannel);
 
-  const sameType = fluxerChannels.filter(x => (x.type === ChannelType.GuildVoice) === isVoice);
+  const sameType = fluxerChannels.filter(
+    x => isBridgeableFluxerChannel(x) && (x.type === ChannelType.GuildVoice) === isVoice
+  );
 
   const rankCandidates = candidates => {
     const sameKind = candidates.filter(x => isFluxerAnnouncementChannel(x) === discordAnnouncement);
@@ -91,6 +121,7 @@ silent - skip the "this channel is now bridged" messages on both sides`,
         guildId: message.guildId,
         channelId: message.channelId,
         isFluxer,
+        instanceId: isFluxer ? (instanceIdOfClient(fluxerClient) ?? "default") : "default",
         silent: silentRequested,
         direction: directionOrCode.startsWith("f") ? "f2d" : directionOrCode.startsWith("d") ? "d2f" : "both",
       });
@@ -106,9 +137,9 @@ Execute that to the other side to continue setting up bridging for all channels!
 ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await genAuthLink(message.client.user.id, !isFluxer)})!${optionalWarning}`
             )
             .setFooter(
-              Config.EmbedFooterContent
+              embedFooterForMessage(message)
                 ? {
-                    text: Config.EmbedFooterContent,
+                    text: embedFooterForMessage(message),
                   }
                 : null
             ),
@@ -137,6 +168,12 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
         return;
       }
 
+      // the code was created on the other side; use that side's client (which may be a
+      // non-default fluxer instance) to look its community up
+      const sourceInstanceId = setup.instanceId ?? "default";
+      const otherClient = setup.isFluxer ? resolveFluxerClient(sourceInstanceId) : discordClient;
+      const otherSideName = setup.isFluxer ? "Fluxer community" : "Discord server";
+
       const msg = await message.reply("Getting all channels and trying to bridge them...");
 
       let discordChannels;
@@ -148,13 +185,27 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
         try {
           discordGuild = await discordClient.guilds.fetch(setup.guildId);
           fluxerGuild = await fluxerClient.guilds.fetch(message.guildId);
-        } catch {
-          await message.reply("Guild not found. Maybe invite the bot?");
+        } catch (e) {
+          await message.reply(
+            `Couldn't fetch the ${otherSideName} for this code (${
+              e?.status ?? e?.message ?? "unknown error"
+            }). Maybe invite the bot there?`
+          );
           PendingSetup.delete(directionOrCode);
           return;
         }
-        discordChannels = discordGuild.channels.cache;
-        fluxerChannels = await fluxerGuild.fetchChannels();
+        try {
+          discordChannels = discordGuild.channels.cache;
+          fluxerChannels = await fluxerGuild.fetchChannels();
+        } catch (e) {
+          await message.reply(
+            `Couldn't fetch the channels of the ${otherSideName} (${
+              e?.status ?? e?.message ?? "unknown error"
+            }). Maybe invite the bot there?`
+          );
+          PendingSetup.delete(directionOrCode);
+          return;
+        }
       } else {
         if (!message.guildId) {
           await message.reply("This command can only be used in a server.");
@@ -163,19 +214,34 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
         }
         try {
           discordGuild = await discordClient.guilds.fetch(message.guildId);
-          fluxerGuild = await fluxerClient.guilds.fetch(setup.guildId);
-        } catch {
-          await message.reply("Guild not found. Maybe invite the bot?");
+          fluxerGuild = await otherClient.guilds.fetch(setup.guildId);
+        } catch (e) {
+          await message.reply(
+            `Couldn't fetch the ${otherSideName} for this code (${
+              e?.status ?? e?.message ?? "unknown error"
+            }). Maybe invite the bot there?`
+          );
           PendingSetup.delete(directionOrCode);
           return;
         }
-        discordChannels = discordGuild.channels.cache;
-        fluxerChannels = await fluxerGuild.fetchChannels();
+        try {
+          discordChannels = discordGuild.channels.cache;
+          fluxerChannels = await fluxerGuild.fetchChannels();
+        } catch (e) {
+          await message.reply(
+            `Couldn't fetch the channels of the ${otherSideName} (${
+              e?.status ?? e?.message ?? "unknown error"
+            }). Maybe invite the bot there?`
+          );
+          PendingSetup.delete(directionOrCode);
+          return;
+        }
       }
 
       const results = [];
 
       for (let channel of discordChannels) {
+        if (!isBridgeableDiscordChannel(channel[1])) continue;
         const matchedChannel = findMatchingChannel(fluxerChannels, channel[1]);
 
         if (matchedChannel) {
@@ -186,7 +252,14 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
             });
           } catch {}
           try {
-            const result = await bridgeChannel(matchedChannel, channel[1], setup, setup.silent || silentRequested);
+            const result = await bridgeChannel(
+              matchedChannel,
+              channel[1],
+              setup,
+              setup.silent || silentRequested,
+              discordClient,
+              instanceIdOfClient(fluxerClient) ?? "default"
+            );
             results.push(result);
           } catch (e) {
             console.error(e);
@@ -210,31 +283,20 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
   },
 };
 
-async function bridgeChannel(fluxerChannel, discordChannel, setup, silent) {
-  const channelMap = await ChannelMap.findOne({
-    where: {
-      [Op.or]: {
-        discordChannelId: discordChannel.id,
-        fluxerChannelId: fluxerChannel.id,
-      },
-    },
-  });
-
-  if (channelMap) {
-    return {
-      success: false,
-      errorType: "CHANNEL_ALREADY_BRIDGED",
-    };
-  }
-
+async function bridgeChannel(fluxerChannel, discordChannel, setup, silent, discordClient, fluxerInstanceId) {
   const discordUnsupported =
     typeof discordChannel.isThread === "function" && discordChannel.isThread()
       ? true
-      : discordChannel.type === ChannelType.GuildForum || discordChannel.type === ChannelType.GuildMedia;
+      : discordChannel.type === ChannelType.GuildForum ||
+        discordChannel.type === ChannelType.GuildMedia ||
+        discordChannel.type === ChannelType.GuildCategory ||
+        typeof discordChannel.send !== "function";
   const fluxerUnsupported =
     (typeof fluxerChannel.isThread === "function" && fluxerChannel.isThread()) ||
     (typeof fluxerChannel.isForum === "function" && fluxerChannel.isForum()) ||
-    (typeof fluxerChannel.isMedia === "function" && fluxerChannel.isMedia());
+    (typeof fluxerChannel.isMedia === "function" && fluxerChannel.isMedia()) ||
+    fluxerChannel.type === ChannelType.GuildCategory ||
+    typeof fluxerChannel.send !== "function";
   if (discordUnsupported || fluxerUnsupported) {
     return {
       success: false,
@@ -267,79 +329,53 @@ async function bridgeChannel(fluxerChannel, discordChannel, setup, silent) {
     };
   }
 
-  let fluxerWebhookId = "";
-  let fluxerWebhookToken = "";
-  let fluxerChannelId = "";
-  let fluxerGuildId = "";
-  let discordWebhookId = "";
-  let discordWebhookToken = "";
-  let discordChannelId = "";
-  let discordGuildId = "";
+  const bridgeType =
+    setup.direction === "d2f" ? "discord2fluxer" : setup.direction === "f2d" ? "fluxer2discord" : "both";
 
-  if (fluxerChannel instanceof FluxerGuildChannel && setup.direction !== "f2d") {
-    const webhook = await fluxerChannel.createWebhook({
-      name: `Fluxcord Bridge (${fluxerChannel.id} (F) ${setup.direction === "both" ? "<->" : "<--"} ${discordChannel.id} (D))`,
-    });
-    fluxerWebhookToken = webhook.token ?? "";
-    fluxerWebhookId = webhook.id;
-    fluxerChannelId = fluxerChannel.id;
-    fluxerGuildId = fluxerChannel.guildId;
+  const { endpoints } = await createBridgeGroup(bridgeType, [
+    { platform: "fluxer", instanceId: fluxerInstanceId, channel: fluxerChannel },
+    { platform: "discord", instanceId: "default", channel: discordChannel },
+  ]);
+
+  for (const endpoint of endpoints) {
+    try {
+      const sourceChannel = endpoint.platform === "fluxer" ? fluxerChannel : discordChannel;
+      await mirrorTopicFromEndpoint(endpoint, sourceChannel.topic ?? null, discordClient);
+    } catch {}
   }
-
-  if (discordChannel instanceof DiscordGuildChannel && setup.direction !== "d2f") {
-    const webhook = await discordChannel.createWebhook({
-      name: `Fluxcord Bridge (${discordChannel.id} (D) ${setup.direction === "both" ? "<->" : "<--"} ${fluxerChannel.id} (F))`,
-    });
-    discordWebhookToken = webhook.token;
-    discordWebhookId = webhook.id;
-    discordChannelId = discordChannel.id;
-    discordGuildId = discordChannel.guildId;
-  }
-
-  const fluxerGuildMap = await GuildMap.findOrCreate({
-    where: {
-      guildId: fluxerGuildId,
-      guildType: "fluxer",
-    },
-  });
-  const discordGuildMap = await GuildMap.findOrCreate({
-    where: {
-      guildId: discordGuildId,
-      guildType: "discord",
-    },
-  });
-
-  await ChannelMap.create({
-    fluxerChannelId,
-    discordChannelId,
-    fluxerGuildId,
-    discordGuildId,
-    fluxerWebhookId,
-    discordWebhookId,
-    fluxerWebhookToken,
-    discordWebhookToken,
-    fluxerGuildMapId: fluxerGuildMap[0].id,
-    discordGuildMapId: discordGuildMap[0].id,
-    bridgeType: setup.direction === "d2f" ? "discord2fluxer" : setup.direction === "f2d" ? "fluxer2discord" : "both",
-  });
 
   if (isFluxerVoice && isDiscordVoice) {
-    await VoiceChannelMap.create({
-      discordGuildId,
-      discordChannelId,
-      fluxerGuildId,
-      fluxerChannelId,
-    });
+    const discordEndpoint = endpoints.find(e => e.platform === "discord");
+    const fluxerEndpoint = endpoints.find(e => e.platform === "fluxer");
+    if (discordEndpoint && fluxerEndpoint) {
+      await VoiceChannelMap.destroy({
+        where: {
+          discordChannelId: discordEndpoint.channelId,
+          fluxerChannelId: fluxerEndpoint.channelId,
+        },
+      });
+      await VoiceChannelMap.create({
+        discordGuildId: discordEndpoint.guildId,
+        discordChannelId: discordEndpoint.channelId,
+        fluxerGuildId: fluxerEndpoint.guildId,
+        fluxerChannelId: fluxerEndpoint.channelId,
+        fluxerInstanceId: fluxerEndpoint.instanceId,
+      });
+    }
   }
 
   if (!silent) {
-    await discordChannel.send({
-      content: "🎉 This " + voiceText + " channel is now bridged to Fluxer!",
-    });
+    if (typeof discordChannel.send === "function") {
+      await discordChannel.send({
+        content: "🎉 This " + voiceText + " channel is now bridged to Fluxer!",
+      });
+    }
 
-    await fluxerChannel.send({
-      content: "🎉 This " + voiceText + " channel is now bridged to Discord!",
-    });
+    if (typeof fluxerChannel.send === "function") {
+      await fluxerChannel.send({
+        content: "🎉 This " + voiceText + " channel is now bridged to Discord!",
+      });
+    }
   }
 
   return {
