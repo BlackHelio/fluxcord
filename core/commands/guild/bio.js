@@ -25,12 +25,14 @@ const command = {
     const isFluxer = message instanceof FluxerMessage;
     const text = params.join(" ").trim();
 
+    const guildType = message instanceof Message ? "fluxer" : "discord";
     const guildMap = await GuildMap.findOrCreate({
       where: {
         guildId: message.guildId,
+        guildType,
       },
       defaults: {
-        guildType: message instanceof Message ? "fluxer" : "discord",
+        guildType,
       },
     });
 
@@ -47,7 +49,7 @@ const command = {
         await message.reply("Failed to reset the bio.");
         return;
       }
-      await message.reply("Bio reset to the automatic one!");
+      await message.reply(Config.AutomaticBioEnabled ? "Bio reset to the automatic one!" : "Bio reset to the bot's default one!");
       return;
     }
 

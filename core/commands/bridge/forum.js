@@ -3,14 +3,19 @@ import RandomString from "../../utils/RandomString.js";
 import { PendingSetup } from "../../utils/CommandHandler.js";
 import Config from "../../utils/ConfigHandler.js";
 import { genAuthLink } from "../../utils/GenAuthLink.js";
-import { ChannelMap, GuildMap, MessageMap } from "../../db/index.js";
-import { syncForumTags } from "../../utils/ThreadMirror.js";
+import { BridgeEndpoint } from "../../db/index.js";
+import { ensureThreadFamilyLink, ensureThreadRows, syncForumTags } from "../../utils/ThreadMirror.js";
 import { Op } from "sequelize";
+import { setupBridgePair } from "../../utils/SetupHelper.js";
+import { instanceIdOfClient, getFluxerClient } from "../../utils/FluxerClients.js";
 import { ChannelType } from "discord.js";
 import changeBotBio from "../../utils/ChangeBotBio.js";
 import { checkBotPermissions } from "../../utils/CheckBotPerms.js";
 import { log } from "../../utils/Logger.js";
 import { hasSilentFlag, stripSilentFlag } from "../../utils/SilentFlag.js";
+import { resolveChannelNsfw } from "../../utils/ChannelNsfw.js";
+import { invalidateFluxerWebhookCache } from "../../utils/Webhooks.js";
+import { embedFooterForMessage } from "../../utils/PerInstance.js";
 
 function isDiscordForumLike(channel) {
   return channel?.type === ChannelType.GuildForum || channel?.type === ChannelType.GuildMedia;
@@ -72,24 +77,6 @@ silent - skip the "this forum is now bridged" messages on both sides`,
     }
 
     if (!directionOrCode || directionOrCode.length !== 6) {
-      const existing = await ChannelMap.findOne({
-        where: {
-          [Op.or]: {
-            discordChannelId: forum.id,
-            fluxerChannelId: forum.id,
-          },
-        },
-      });
-
-      if (existing) {
-        await message.reply(
-          "This forum is already bridged. Run `" +
-            Config.BotPrefix +
-            "bridge remove` inside one of its posts to unbridge it first."
-        );
-        return;
-      }
-
       const code = RandomString(6);
 
       PendingSetup.set(code, {
@@ -98,6 +85,7 @@ silent - skip the "this forum is now bridged" messages on both sides`,
         postId: message.channel.id,
         isForum: true,
         isFluxer,
+        instanceId: isFluxer ? (instanceIdOfClient(fluxerClient) ?? "default") : "default",
         silent: silentRequested,
         direction: "both",
       });
@@ -113,9 +101,9 @@ Execute that inside a post on the other side's forum to continue setting up foru
 ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await genAuthLink(message.client.user.id, !isFluxer)})!`
             )
             .setFooter(
-              Config.EmbedFooterContent
+              embedFooterForMessage(message)
                 ? {
-                    text: Config.EmbedFooterContent,
+                    text: embedFooterForMessage(message),
                   }
                 : null
             ),
@@ -138,116 +126,99 @@ ${isFluxer ? "Discord" : "Fluxer"} bot isn't there? [Invite the bot](${await gen
         return;
       }
 
-      if (setup.isFluxer === isFluxer) {
-        await message.reply(`We don't support Fluxer <-> Fluxer or Discord <-> Discord currently.`);
-        PendingSetup.delete(directionOrCode);
-        return;
-      }
-
       let otherForum;
       try {
-        otherForum = await (isFluxer ? discordClient : fluxerClient).channels.fetch(setup.channelId);
+        const otherClient = setup.isFluxer ? getFluxerClient(setup.instanceId ?? "default") : discordClient;
+        if (!otherClient) {
+          await message.reply("Fluxer instance not connected. Is the bot running for it?");
+          PendingSetup.delete(directionOrCode);
+          return;
+        }
+        otherForum = await otherClient.channels.fetch(setup.channelId);
       } catch {
         await message.reply("Forum not found. Maybe invite the bot?");
         PendingSetup.delete(directionOrCode);
         return;
       }
 
-      const otherOk = isFluxer ? isDiscordForumLike(otherForum) : isFluxerForumLike(otherForum);
+      const otherOk = setup.isFluxer ? isFluxerForumLike(otherForum) : isDiscordForumLike(otherForum);
       if (!otherOk) {
         await message.reply("Both sides need to be forum channels to bridge them.");
         PendingSetup.delete(directionOrCode);
         return;
       }
 
-      const existing = await ChannelMap.findOne({
-        where: {
-          [Op.or]: [
-            { discordChannelId: forum.id },
-            { fluxerChannelId: forum.id },
-            { discordChannelId: otherForum.id },
-            { fluxerChannelId: otherForum.id },
-          ],
-        },
-      });
-
-      if (existing) {
-        await message.reply("One of these forums is already bridged. Unbridge it first, then run this command again.");
-        return;
-      }
-
-      if ((forum.nsfw && !otherForum.nsfw) || (!forum.nsfw && otherForum.nsfw)) {
+      const otherNsfwClient = setup.isFluxer ? getFluxerClient(setup.instanceId ?? "default") : discordClient;
+      const [forumNsfw, otherForumNsfw] = await Promise.all([
+        resolveChannelNsfw(isFluxer ? fluxerClient : discordClient, forum),
+        resolveChannelNsfw(otherNsfwClient, otherForum),
+      ]);
+      if ((forumNsfw && !otherForumNsfw) || (!forumNsfw && otherForumNsfw)) {
         await message.reply("Both forums needs to be set as NSFW to bridge them.");
         return;
       }
 
-      const discordForum = isFluxer ? otherForum : forum;
-      const fluxerForum = isFluxer ? forum : otherForum;
+      const myForum = forum;
+      const myInstanceId = isFluxer ? (instanceIdOfClient(fluxerClient) ?? "default") : "default";
+      const otherInstanceId = setup.isFluxer ? (setup.instanceId ?? "default") : "default";
+      const myPlatform = isFluxer ? "fluxer" : "discord";
+      const otherPlatform = setup.isFluxer ? "fluxer" : "discord";
 
-      const discordWebhook = await discordForum.createWebhook({
-        name: `Fluxcord Bridge (${discordForum.id} (D) <-> ${fluxerForum.id} (F))`,
-      });
-      const fluxerWebhook = await fluxerForum.createWebhook({
-        name: `Fluxcord Bridge (${fluxerForum.id} (F) <-> ${discordForum.id} (D))`,
-      });
-
-      const fluxerGuildMap = await GuildMap.findOrCreate({
+      const existing = await BridgeEndpoint.findAll({
         where: {
-          guildId: fluxerForum.guildId,
-          guildType: "fluxer",
+          [Op.or]: [
+            { platform: myPlatform, channelId: forum.id, kind: "channel" },
+            { platform: otherPlatform, channelId: otherForum.id, kind: "channel" },
+          ],
         },
       });
-      const discordGuildMap = await GuildMap.findOrCreate({
-        where: {
-          guildId: discordForum.guildId,
-          guildType: "discord",
-        },
-      });
-
-      const row = await ChannelMap.create({
-        discordChannelId: discordForum.id,
-        fluxerChannelId: fluxerForum.id,
-        discordGuildId: discordForum.guildId,
-        fluxerGuildId: fluxerForum.guildId,
-        discordWebhookId: discordWebhook.id,
-        discordWebhookToken: discordWebhook.token,
-        fluxerWebhookId: fluxerWebhook.id,
-        fluxerWebhookToken: fluxerWebhook.token ?? "",
-        bridgeType: "both",
-        fluxerGuildMapId: fluxerGuildMap[0].id,
-        discordGuildMapId: discordGuildMap[0].id,
-        autoMirrored: false,
-      });
-
-      const discordPostId = isFluxer ? setup.postId : message.channelId;
-      const fluxerPostId = isFluxer ? message.channelId : setup.postId;
-      if (discordPostId && fluxerPostId) {
-        const postRow = await ChannelMap.create({
-          discordChannelId: discordPostId,
-          fluxerChannelId: fluxerPostId,
-          discordGuildId: discordForum.guildId,
-          fluxerGuildId: fluxerForum.guildId,
-          discordWebhookId: discordWebhook.id,
-          discordWebhookToken: discordWebhook.token,
-          fluxerWebhookId: fluxerWebhook.id,
-          fluxerWebhookToken: fluxerWebhook.token ?? "",
-          bridgeType: "both",
-          fluxerGuildMapId: fluxerGuildMap[0].id,
-          discordGuildMapId: discordGuildMap[0].id,
-          autoMirrored: true,
-          parentChannelMapId: row.id,
-        });
-        await MessageMap.create({
-          messageSource: "discord",
-          discordMessageId: discordPostId,
-          fluxerMessageId: fluxerPostId,
-          channelMapId: postRow.id,
-          authorId: "",
-        });
+      const groupsOf = (platform, channelId) =>
+        new Set(existing.filter(e => e.platform === platform && e.channelId === channelId).map(e => e.groupId));
+      const otherGroups = groupsOf(otherPlatform, otherForum.id);
+      if ([...groupsOf(myPlatform, forum.id)].some(id => otherGroups.has(id))) {
+        await message.reply("One of these forums is already bridged. Unbridge it first, then run this command again.");
+        PendingSetup.delete(directionOrCode);
+        return;
       }
 
-      await syncForumTags(discordForum, "discord", discordClient, fluxerClient);
-      await syncForumTags(fluxerForum, "fluxer", discordClient, fluxerClient);
+      const { endpoints } = await setupBridgePair(
+        "both",
+        { platform: myPlatform, instanceId: myInstanceId, channel: myForum },
+        { platform: otherPlatform, instanceId: otherInstanceId, channel: otherForum },
+        discordClient
+      );
+
+      const myForumEndpoint = endpoints.find(e => e.platform === myPlatform && e.channelId === myForum.id);
+      const otherForumEndpoint = endpoints.find(e => e.platform === otherPlatform && e.channelId === otherForum.id);
+
+      const myPostId = message.channelId;
+      const otherPostId = setup.postId;
+      if (myPostId && otherPostId && myForumEndpoint && otherForumEndpoint) {
+        const [myPostEndpoint, otherPostEndpoint] = await ensureThreadRows([
+          {
+            parentEndpoint: myForumEndpoint,
+            platform: myPlatform,
+            instanceId: myInstanceId,
+            channelId: myPostId,
+            guildId: myForum.guildId,
+            webhookId: myForumEndpoint.webhookId,
+            webhookToken: myForumEndpoint.webhookToken,
+          },
+          {
+            parentEndpoint: otherForumEndpoint,
+            platform: otherPlatform,
+            instanceId: otherInstanceId,
+            channelId: otherPostId,
+            guildId: otherForum.guildId,
+            webhookId: otherForumEndpoint.webhookId,
+            webhookToken: otherForumEndpoint.webhookToken,
+          },
+        ]);
+        await ensureThreadFamilyLink(myPostEndpoint, myPostId, otherPostEndpoint, otherPostId);
+      }
+
+      await syncForumTags(myForum, myPlatform, discordClient);
+      await syncForumTags(otherForum, otherPlatform, discordClient);
 
       PendingSetup.delete(directionOrCode);
 
