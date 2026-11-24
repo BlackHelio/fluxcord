@@ -1,5 +1,6 @@
 import { Message as FluxerMessage } from "@fluxerjs/core";
 import Config from "../../utils/ConfigHandler.js";
+import { checkRemoteImageUrl, fetchRemoteImage } from "../../utils/RemoteImageUrl.js";
 
 /**
  * @param {any} message
@@ -13,21 +14,7 @@ function messageImageUrl(message) {
   return image?.proxyURL ?? image?.proxyUrl ?? image?.url ?? undefined;
 }
 
-/**
- * @param {string} url
- * @returns {string | undefined}
- */
-function checkImageUrl(url) {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return "That is not a valid image URL.";
-    }
-  } catch {
-    return "That is not a valid image URL.";
-  }
-  return undefined;
-}
+const checkImageUrl = checkRemoteImageUrl;
 
 /**
  * @type {import('../../utils/CommandSchema.d.ts').CommandSchema}
@@ -83,7 +70,7 @@ Attach an image or pass an image URL. Run \`${Config.BotPrefix}guild banner rese
 
     try {
       if (isFluxer) {
-        const res = await fetch(input);
+        const res = await fetchRemoteImage(input);
         if (!res.ok) {
           await message.reply("Could not download the image.");
           return;
