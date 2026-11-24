@@ -14,6 +14,9 @@ services:
     build:
       context: ./core
       dockerfile: Dockerfile
+      args:
+        # short sha shown in the bot's version string; set FLUXCORD_COMMIT in .env
+        COMMIT: ${FLUXCORD_COMMIT:-unknown}
     image: fluxcord:latest
     container_name: fluxcord
     restart: unless-stopped

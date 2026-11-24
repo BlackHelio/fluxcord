@@ -1,10 +1,8 @@
 FROM node:24-trixie AS commit
 
-WORKDIR /src
+ARG COMMIT=unknown
 
-COPY .git .git
-
-RUN git rev-parse --short HEAD > /commit
+RUN printf '%s' "$COMMIT" > /commit
 
 FROM node:24-trixie AS comicallylongnamefordependencies
 
